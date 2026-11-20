@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wlw-context-engine"
+version = "0.1.0"
+description = "Task-aware context compression for logs, RAG, and coding workflows."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [
+  {name = "wang-longwei777"},
+]
+keywords = ["llm", "rag", "mcp", "agents", "context-compression", "ai-coding"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "pydantic>=2.8,<3",
+  "typer>=0.12,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2,<9",
+]
+mcp = [
+  "fastmcp>=3.4,<4",
+]
+zh = [
+  "jieba>=0.42,<1",
+]
+
+[project.urls]
+Homepage = "https://gitee.com/wang-longwei777/context-engine"
+Repository = "https://gitee.com/wang-longwei777/context-engine"
+Issues = "https://gitee.com/wang-longwei777/context-engine/issues"
+
+[project.scripts]
+context-engine = "context_engine.cli:app"
+context-engine-mcp = "context_engine.mcp_server:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
