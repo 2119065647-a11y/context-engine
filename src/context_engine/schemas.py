@@ -86,6 +86,12 @@ class RagScoringConfig(BaseModel):
         description="How evidence is written into the output: `sentences` shares the output budget across "
         "chunks by picking their most question-relevant sentences; `chunk` pastes whole chunks (pre-0.2 behaviour).",
     )
+    evidence_order: Literal["ranked", "edges"] = Field(
+        default="ranked",
+        description="Order of evidence blocks in the output: `ranked` lists them best-first; `edges` puts the "
+        "best block first and the second best last, weaker ones in between, because models use the start and "
+        "end of a long context more reliably than the middle ('lost in the middle').",
+    )
     max_evidence_chunks: int = Field(
         default=8,
         ge=1,

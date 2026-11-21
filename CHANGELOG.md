@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional `scoring.evidence_order` for `rag` (`ranked` default, `edges` puts the best block first and the second best last, aimed at the lost-in-the-middle effect). Default output is unchanged. In an end-to-end test (100 T2Reranking questions, deepseek-chat) `edges` did not improve answer accuracy, so it stays opt-in.
+- Added `benchmarks/eval_answer_accuracy.py` and `plot_answer_accuracy.py`: end-to-end answer accuracy with a no-context-engine control; results and charts are in the README.
 - Chinese (CJK) support for `rag` and `code` keyword scoring: CJK text is split into character bigrams, or with `jieba` when installed (`pip install -e .[zh]`).
 - Token estimation now counts CJK characters as ~1 token each instead of 4 characters per token; budget trimming follows the same estimate.
 - Added Chinese regression tests (`tests/test_chinese.py`).

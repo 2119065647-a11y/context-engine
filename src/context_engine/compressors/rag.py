@@ -152,6 +152,14 @@ def _sentence_evidence(
     return evidence_lines, low_lines, used
 
 
+def _edge_order(evidence_lines: list[str]) -> list[str]:
+    """Reorder (header, text) evidence pairs: best first, second best last, weaker ones in the middle."""
+    pairs = [evidence_lines[i : i + 2] for i in range(0, len(evidence_lines), 2)]
+    front = pairs[0::2]
+    back = pairs[1::2][::-1]
+    return [line for pair in front + back for line in pair]
+
+
 def compress_rag(
     request: CompressionRequest,
     items: list[ContextItem],
@@ -203,6 +211,9 @@ def compress_rag(
         evidence_lines, lower_signal_lines = _chunk_evidence(high_signal, supportive_signal, low_signal)
         evidence_chunks = min(len(high_signal), 3) + min(len(supportive_signal), 2)
 
+    if config.evidence_order == "edges":
+        evidence_lines = _edge_order(evidence_lines)
+
     selected_count = len(high_signal) + len(supportive_signal)
     summary = (
         f"Selected {selected_count} useful chunks out of {len(items)} retrieved chunks "
@@ -241,6 +252,7 @@ def compress_rag(
             "low_signal_chunks": len(low_signal),
             "term_weighting": config.term_weighting,
             "evidence_mode": config.evidence,
+            "evidence_order": config.evidence_order,
             "evidence_chunks": evidence_chunks,
             "boost_terms": len(config.boost_terms),
             "penalty_terms": len(config.penalty_terms),

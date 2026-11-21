@@ -373,6 +373,7 @@ ValueError: missing customer_id
 | `boost_weight` | `0.5` | 每命中一个加分词加多少分 |
 | `penalty_weight` | `1.5` | 每命中一个扣分词扣多少分 |
 | `evidence` | `"sentences"` | 证据写法：`sentences` 按句挑选、多段共享输出预算；`chunk` 整段粘贴 |
+| `evidence_order` | `"ranked"` | 证据块的输出顺序：`ranked` 从高到低排列；`edges` 第 1 名放最前、第 2 名放最后、其余放中间（针对 Lost in the Middle）。实测未提升答案准确率，见 Benchmark |
 | `max_evidence_chunks` | `8` | `sentences` 模式下最多从多少个 HIGH / SUPPORT chunk 里取句子 |
 | `min_retrieval_score` | `0.3` | 检索分数低于此值的片段直接判为低信号；没有 `score` 的片段不受影响 |
 
@@ -487,6 +488,40 @@ python benchmarks/eval_t2reranking.py --chunks 10 --budget medium --scoring '{"e
 ```powershell
 python benchmarks/eval_dify_hits.py --hits hits.json --questions questions.json --budget medium
 ```
+
+### 最终答案准确率（端到端，含对照组）
+
+问题：压缩、重排之后，大模型的**最终答案**会更准吗？做法：从 C-MTEB T2Reranking 随机抽 100 个中文问题（固定种子 42），每题 10 个候选片段，用 `deepseek-chat`（temperature=0）只根据给定资料作答，再由同一模型对照人工标注的相关片段判对错。五种上下文用同一批题：
+
+| 方案 | 说明 | 上下文 token（中位数） | 答对 | 正确率（95% 区间） |
+|:---|:---|---:|---:|:---|
+| 不用本项目 | 10 个原始片段直接拼接 | 4603 | 61 | 61%（51–70%） |
+| ranked · medium | 本项目，默认排序，输出预算 420 | 390 | 55 | 55%（45–64%） |
+| edges · medium | 本项目，两端排布，输出预算 420 | 390 | 49 | 49%（39–59%） |
+| ranked · large | 本项目，默认排序，输出预算 800 | 763 | 61 | 61%（51–70%） |
+| edges · large | 本项目，两端排布，输出预算 800 | 763 | 59 | 59%（49–68%） |
+
+![最终答案准确率对比](docs/images/answer_accuracy.png)
+
+![各方案上下文长度](docs/images/answer_accuracy_tokens.png)
+
+怎么读这组结果：
+
+- **省 token 是确定的收益。** `large` 档把上下文从约 4600 token 压到约 760 token（少 83%），正确率与不压缩持平（61% 对 61%）。
+- **准确率没有被证明提高。** 所有两两对比的符号检验 p 值都大于 0.1，100 题的样本量分不出这几组的差别。不能据此说“用了本项目答案更准”。
+- **输出预算从 medium 加到 large：** 正确率 55% → 61%（16 题变对、10 题变错，p=0.33）。方向一致，同时 `eval_t2reranking.py` 显示相关内容进入输出的比例从 68.5% 升到 81.6%。显著性不足，但 medium 档确实偏紧。
+- **`evidence_order: "edges"`（Lost in the Middle 两端排布）没有带来提升。** medium 档比默认低 6 个点（2 题变对、8 题变错，p=0.11），large 档低 2 个点（5 对 7，p=0.77）。差异未达显著，但没有任何一组显示它更好，所以默认保持 `ranked`。原因推测：压缩后只剩几百 token，“中间”本来就很短，位置效应很小。
+
+局限：评分员是大模型而非人工；T2Reranking 没有标准答案，只有相关片段，所以“正确”指与相关片段一致；只测了一个模型、一次运行、100 题、中文、10 个候选片段。换模型、换更长的上下文（例如 30 个以上片段）结论可能不同。
+
+复现（会调用 DeepSeek API，约 147 万输入 token，费用以账单为准；所有调用缓存在 `benchmarks/.cache/`，重跑不重复扣费）：
+
+```powershell
+python benchmarks/eval_answer_accuracy.py --n 100 --env-file C:/path/to/.env
+python benchmarks/plot_answer_accuracy.py
+```
+
+原始结果见 [benchmarks/answer_accuracy_results.json](benchmarks/answer_accuracy_results.json)。
 
 ---
 
