@@ -34,7 +34,6 @@ This `v0.1.0` release is the first public beta meant for external developer use,
 - MCP server entrypoint
 - structured success and error envelopes
 - regression tests for noisy logs, mixed retrieval results, and code-failure cases
-- benchmark cases and generated benchmark results
 - GitHub Actions CI
 
 ### Current boundaries
@@ -45,7 +44,6 @@ Known limitations:
 
 - RAG ranking is still heuristic and not embedding-aware
 - code ranking is still lexical and not dependency-graph-aware
-- benchmark coverage is still intentionally small
 - binary document inputs are not supported yet
 
 ### Recommended usage
@@ -61,7 +59,7 @@ Use this release if you want to:
 
 ### One-line positioning
 
-Context Engine turns noisy logs, retrieval chunks, and code context into structured high-signal inputs that LLMs can use more reliably.
+Context Engine turns noisy logs, retrieval chunks, and code context into structured inputs for LLM workflows.
 
 ### Short intro block
 
@@ -103,7 +101,6 @@ RAG 检索回来的 chunk 里经常混着相关和不相关内容；
 - MCP server 接入
 - 结构化错误返回
 - regression tests
-- benchmark 样例
 
 我把它开源在这里：
 
@@ -127,7 +124,6 @@ RAG 检索回来的 chunk 里经常混着相关和不相关内容；
 
 - embedding/rerank 驱动的 RAG 排序
 - 更强的 code hotspot 识别
-- 更多真实 benchmark
 - 更完整的文档和发布版本
 
 ## Short Social Post

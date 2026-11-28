@@ -7,3 +7,9 @@ dist/
 .venv/
 .env
 benchmarks/.cache/
+
+# Generated evaluation outputs
+benchmarks/answer_accuracy_results.json
+benchmarks/benchmark_results.md
+docs/images/answer_accuracy.png
+docs/images/answer_accuracy_tokens.png

@@ -34,7 +34,7 @@
 
 ---
 
-## 能力边界问题
+## 使用场景
 
 | 场景 | 直接丢给模型 | Context Engine |
 |:---|:---|:---|
@@ -117,61 +117,15 @@ sequenceDiagram
 
 ---
 
-## 用它能得到什么（以及不能）
+## 在工作流中的位置
 
 Context Engine 放在「检索」和「调用大模型」之间：
 
 ```text
-用户提问 → 知识库 / 向量库检索出一批 chunk → Context Engine 排序、去重、按句摘录、控制长度 → 大模型回答
+用户提问 → 知识库 / 向量库检索出一批片段 → Context Engine 排序、去重、摘录、控制长度 → 大模型回答
 ```
 
-它**不会让检索变快**，检索仍由 Dify、Milvus 等系统完成；它在检索之后多加了一步本地计算（实测 10 段中文 chunk 中位约 7 ms，最多 64 段时 p95 约 35 ms）。它的作用是让交给大模型的内容更短、更准，并且长度可控。
-
-### 优点
-
-以下数字来自 [C-MTEB T2Reranking](https://huggingface.co/datasets/C-MTEB/T2Reranking) dev 前 600 条中文问题（每条带人工标注的相关 / 不相关段落，有效问题 562 个），每个问题随机取 10 段、使用默认 `medium` 预算，不提供检索分数。可用 `benchmarks/eval_t2reranking.py` 复现。
-
-| 优点 | 说明 | 实测 |
-|:---|:---|:---|
-| 交给模型的内容短很多 | 10 段 chunk 原样拼接约 4544 token，整理后约 390 token | token 总量减少 93.4% |
-| 相关资料排在前面 | 第一条证据是相关段落的比例 | 60.5%（不排序时为 45.7%，改进前为 46.3%） |
-| 按句摘录，多段共享预算 | 每段只取与问题最相关的句子（表格、列表整体保留），长 chunk 不会独占预算 | 68.5% 的相关段落至少有一整句进入输出；95.0% 的问题至少拿到一条相关证据 |
-| 长度可控 | 用 `budget` 或 `max_output_tokens` 限定输出长度 | 562 个问题中没有一次超出输出预算 |
-| 本地运行、零成本 | 纯规则计算，不调用模型，不需要 API Key | — |
-| 支持中文 | 中文二字切分，可选 jieba | 对每个问题的全部候选段落排序时，改进前有 516 / 576 个问题一个中文关键词都切不出来，现在为 0 |
-
-不同预算的取舍（10 段 chunk）：
-
-| 预算 | 输出 token 中位数 | 相关段落进入输出 | 至少一条相关证据 |
-|:---|---:|---:|---:|
-| `small` | 197 | 40.2% | 86.5% |
-| `medium` | 390 | 68.5% | 95.0% |
-| `large` | 761 | 81.6% | 97.5% |
-
-### 在真实 Dify 知识库上的结果
-
-在一个真实业务知识库（16 篇文档、193 个分段，中文业务规则，含大量表格和列表）上，用 Dify 的混合检索（bge-m3 向量 0.7 + 关键词 0.3，top_k=10，未开 rerank）取回结果，再比较三种交给模型的方式。24 个问题的答案均为知识库原文短语；某种方式交出的文本里出现答案原文即算「答到」。三种方式使用同一批 Dify 结果和同样的输出预算。可用 `benchmarks/eval_dify_hits.py` 在自己的知识库上复现。
-
-| 预算 | Dify 结果里有答案 | Context Engine | Dify 结果按顺序拼接后截断 | Dify 结果整段放入直到放不下 |
-|:---|---:|---:|---:|---:|
-| `small`（220） | 23 / 24 | **17** | 13 | 17 |
-| `medium`（420） | 23 / 24 | **20** | 17 | 17 |
-| `large`（800） | 23 / 24 | **22** | 20 | 19 |
-
-- 10 段 Dify 结果原样约 3777 token（中位数），整理后 `medium` 约 393 token，24 题都没有超出预算。
-- 提供或不提供 Dify 的检索分数，结果基本一致（`medium` 都是 20 / 24）。
-- 这是 24 个问题的小样本；按题看，`medium` 下 Context Engine 多答到 5 题、少答到 2 题，差异不足以下统计结论。
-- 测试中发现并修复了两个问题：表格行、列表项单独选取时与问题没有共同词，会被丢掉（现在表格和列表连同标题整体作为一个单元）；截断标记本身没有计入预算，偶尔超出 1–8 token（现在一定不超）。
-
-### 局限
-
-- **没有和 Dify 的 rerank 模型比较过。** 上面的 Dify 对照没有开启 rerank；开启后差距可能缩小或消失。
-- **只按字面匹配。** 认不出同义词（「请假」和「休假」）。
-- **会漏掉一部分资料。** `medium` 预算下约 31% 的相关段落没能进入输出；资料越多、预算越小漏得越多（16 段时为 47%）。
-- **证据里仍混有不相关内容。** 按句摘录覆盖了更多段落，但证据中来自相关段落的内容约占 53%，略低于整段粘贴时的 61%。
-- **BM25 没有比简单计数更好。** 对每个问题的全部候选段落排序，两者 P@1 为 60.9% 与 61.6%，差异不显著（576 题逐题比较：57 胜 61 负）。
-- **token 是估算值。** 一个汉字约 1 个、英文约 4 个字符 1 个，与模型计费的 token 数会有出入。
-- 评测数据为公开搜索问答，与具体业务知识库的分布可能不同，接入前建议用自己的数据复测。
+它处理已有的检索结果，不替代知识库或向量库。压缩在本地执行，不调用大模型，不需要 API Key。RAG 模式按关键词匹配对证据打分；预算越紧，可随输出保留的内容越少。
 
 ---
 
@@ -206,7 +160,7 @@ Context Engine 放在「检索」和「调用大模型」之间：
 - 同一个 chunk 里重复出现的词会加分，但收益递减；
 - 长 chunk 会按长度折算，避免靠篇幅碰巧命中。
 
-只有两三个 chunk 时，「哪个词更稀有」统计不出来，效果接近普通计数。可通过 `scoring.term_weighting = "count"` 切回按命中词数计分。在 C-MTEB T2Reranking 的 576 个中文问题上，BM25 与按命中词数计分效果持平（P@1 60.9% vs 61.6%，差异不显著）；BM25 的优势是几乎不出现同分。
+可通过 `scoring.term_weighting = "count"` 改用按命中词数打分。
 
 输出证据默认按句子挑选：先给所有 chunk 打分排序，再从排名靠前的每个 chunk 里各取与问题最相关的一句，轮流往下取，直到用完输出预算。被跳过的内容用 ` … ` 标出，重复句子只保留一次，低信号 chunk 只列出来源不贴正文。这样一个很长的 chunk 不会独占整个输出预算。可通过 `scoring.evidence = "chunk"` 切回整段粘贴。
 
@@ -262,7 +216,6 @@ python -m pip install "wlw-context-engine[mcp] @ git+https://gitee.com/wang-long
 ### 运行示例
 
 ```powershell
-python -m pytest -q
 context-engine --mode logs --input examples/logs/sample.log --budget medium
 context-engine --mode rag --input examples/rag/sample.json --budget medium
 context-engine --mode code --input examples/code/sample.json --budget medium
@@ -373,7 +326,7 @@ ValueError: missing customer_id
 | `boost_weight` | `0.5` | 每命中一个加分词加多少分 |
 | `penalty_weight` | `1.5` | 每命中一个扣分词扣多少分 |
 | `evidence` | `"sentences"` | 证据写法：`sentences` 按句挑选、多段共享输出预算；`chunk` 整段粘贴 |
-| `evidence_order` | `"ranked"` | 证据块的输出顺序：`ranked` 从高到低排列；`edges` 第 1 名放最前、第 2 名放最后、其余放中间（针对 Lost in the Middle）。实测未提升答案准确率，见 Benchmark |
+| `evidence_order` | `"ranked"` | 证据块的输出顺序：`ranked` 从高到低排列；`edges` 第 1 名放最前、第 2 名放最后、其余放中间 |
 | `max_evidence_chunks` | `8` | `sentences` 模式下最多从多少个 HIGH / SUPPORT chunk 里取句子 |
 | `min_retrieval_score` | `0.3` | 检索分数低于此值的片段直接判为低信号；没有 `score` 的片段不受影响 |
 
@@ -447,7 +400,6 @@ CLI 和 MCP 都返回统一结构：
 - 纯文本日志输入
 - JSON 格式的 RAG 和 code 输入
 - 结构化成功 / 失败 envelope
-- 基础 benchmark 和 GitHub Actions CI
 
 ### 暂不支持
 
@@ -459,81 +411,12 @@ CLI 和 MCP 都返回统一结构：
 
 ---
 
-## Benchmark
-
-Benchmark 资料位于：
-
-- [benchmark_cases.md](benchmarks/benchmark_cases.md)
-- [benchmark_results.md](benchmarks/benchmark_results.md)
-
-当前样例集体现的行为：
-
-| 模式 | 对比对象 | 当前效果 |
-|:---|:---|:---|
-| `logs` | 原始日志 / 简单截断 | 保留根因，折叠重复噪声 |
-| `rag` | 直接 dump 检索 chunk | 围绕问题排序证据 |
-| `code` | 普通文件摘要 | 保留 issue、失败信号、hotspot file 和支持上下文 |
-
-`v0.1.0` 的 benchmark 还很小，适合作为回归检查和展示样例，不代表完整生产评测。
-
-中文 RAG 评测（C-MTEB T2Reranking，需联网下载，数据缓存在 `benchmarks/.cache/`，不入库）：
-
-```powershell
-python benchmarks/eval_t2reranking.py --chunks 10 --budget medium
-python benchmarks/eval_t2reranking.py --chunks 10 --budget medium --scoring '{"evidence": "chunk"}'
-```
-
-在自己的 Dify 知识库上对比（先导出 Dify 命中测试结果和带答案原文的问题清单，格式见脚本说明）：
-
-```powershell
-python benchmarks/eval_dify_hits.py --hits hits.json --questions questions.json --budget medium
-```
-
-### 最终答案准确率（端到端，含对照组）
-
-问题：压缩、重排之后，大模型的**最终答案**会更准吗？做法：从 C-MTEB T2Reranking 随机抽 100 个中文问题（固定种子 42），每题 10 个候选片段，用 `deepseek-chat`（temperature=0）只根据给定资料作答，再由同一模型对照人工标注的相关片段判对错。五种上下文用同一批题：
-
-| 方案 | 说明 | 上下文 token（中位数） | 答对 | 正确率（95% 区间） |
-|:---|:---|---:|---:|:---|
-| 不用本项目 | 10 个原始片段直接拼接 | 4603 | 61 | 61%（51–70%） |
-| ranked · medium | 本项目，默认排序，输出预算 420 | 390 | 55 | 55%（45–64%） |
-| edges · medium | 本项目，两端排布，输出预算 420 | 390 | 49 | 49%（39–59%） |
-| ranked · large | 本项目，默认排序，输出预算 800 | 763 | 61 | 61%（51–70%） |
-| edges · large | 本项目，两端排布，输出预算 800 | 763 | 59 | 59%（49–68%） |
-
-![最终答案准确率对比](docs/images/answer_accuracy.png)
-
-![各方案上下文长度](docs/images/answer_accuracy_tokens.png)
-
-怎么读这组结果：
-
-- **省 token 是确定的收益。** `large` 档把上下文从约 4600 token 压到约 760 token（少 83%），正确率与不压缩持平（61% 对 61%）。
-- **准确率没有被证明提高。** 所有两两对比的符号检验 p 值都大于 0.1，100 题的样本量分不出这几组的差别。不能据此说“用了本项目答案更准”。
-- **输出预算从 medium 加到 large：** 正确率 55% → 61%（16 题变对、10 题变错，p=0.33）。方向一致，同时 `eval_t2reranking.py` 显示相关内容进入输出的比例从 68.5% 升到 81.6%。显著性不足，但 medium 档确实偏紧。
-- **`evidence_order: "edges"`（Lost in the Middle 两端排布）没有带来提升。** medium 档比默认低 6 个点（2 题变对、8 题变错，p=0.11），large 档低 2 个点（5 对 7，p=0.77）。差异未达显著，但没有任何一组显示它更好，所以默认保持 `ranked`。原因推测：压缩后只剩几百 token，“中间”本来就很短，位置效应很小。
-
-局限：评分员是大模型而非人工；T2Reranking 没有标准答案，只有相关片段，所以“正确”指与相关片段一致；只测了一个模型、一次运行、100 题、中文、10 个候选片段。换模型、换更长的上下文（例如 30 个以上片段）结论可能不同。
-
-复现（会调用 DeepSeek API，约 147 万输入 token，费用以账单为准；所有调用缓存在 `benchmarks/.cache/`，重跑不重复扣费）：
-
-```powershell
-python benchmarks/eval_answer_accuracy.py --n 100 --env-file C:/path/to/.env
-python benchmarks/plot_answer_accuracy.py
-```
-
-原始结果见 [benchmarks/answer_accuracy_results.json](benchmarks/answer_accuracy_results.json)。
-
----
-
 ## 开发
 
 ```powershell
 python -m pip install -e .[dev,mcp]
 python -m pytest -q
-python benchmarks/generate_benchmarks.py
 ```
-
-CI 会在 push 和 pull request 时运行安装、测试和 benchmark 生成检查。
 
 ---
 
@@ -546,7 +429,7 @@ CI 会在 push 和 pull request 时运行安装、测试和 benchmark 生成检�
 - 源码仓库：https://gitee.com/wang-longwei777/context-engine
 - 尚未发布到 PyPI 或 MCP Registry，请从源码安装。
 
-这个版本适合早期试用、集成测试和开发者工作流验证。它已经具备可复用包结构、测试、文档和评测脚本，但仍然是范围明确的早期 beta。
+当前为早期 beta，可从源码安装，用于试用和工作流集成。
 
 ---
 
@@ -554,7 +437,6 @@ CI 会在 push 和 pull request 时运行安装、测试和 benchmark 生成检�
 
 - 引入 embedding 或 reranker 驱动的 RAG 排序。
 - 加强 code hotspot 识别，加入更可靠的结构化代码信号。
-- 扩展 benchmark，加入更多真实脏数据样本。
 - 发布更易安装的正式包版本。
 - 增加更多 Agent Runtime / MCP 集成示例。
 
